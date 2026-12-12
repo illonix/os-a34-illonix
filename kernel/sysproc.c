@@ -6,6 +6,7 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "vm.h"
+#include "vmstat.h"
 
 uint64
 sys_exit(void)
@@ -109,4 +110,34 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+uint64
+sys_vmprint(void)
+{
+  vmprint(myproc()->pagetable);
+  return 0;
+}
+
+uint64
+sys_vmstat(void)
+{
+  struct proc *p = myproc();
+  struct vmstat st = {0};
+  uint64 addr;
+
+  argaddr(0, &addr);
+  // copyout may allocate lazy pages for the destination.
+  if (copyout(p->pagetable, p->sz, addr, (char *)&st, sizeof(st)) < 0)
+    return -1;
+  st.sz = p->sz;
+  for (uint64 va = 0; va < st.sz; va += PGSIZE) {
+    if (ismapped(p->pagetable, va))
+      st.resident++;
+    else
+      st.lazy++;
+  }
+  st.ptpages = ptpagecount(p->pagetable);
+  st.freepages = freepagecount();
+  return copyout(p->pagetable, p->sz, addr, (char *)&st, sizeof(st));
 }
